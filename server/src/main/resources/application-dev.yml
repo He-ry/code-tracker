@@ -11,10 +11,9 @@ spring:
         model: qwen3:4b
   data:
     redis:
-      host: 127.0.0.1
-      port: 6379
-      database: 0
-      password: 123456
+      cluster:
+        nodes: 192.168.200.10:31000,192.168.200.12:31000,192.168.200.11:31000,192.168.200.13:31000
+      # 本机 k8s 集群（k8s-master 192.168.200.10，search-develop 命名空间），Redis Cluster 无密码
   datasource:
     dynamic:
       primary: master   # 这里指定主数据源名字
@@ -24,6 +23,16 @@ spring:
           url: jdbc:mysql://localhost:3306/code-tracker?useUnicode=true&characterEncoding=utf-8&serverTimezone=GMT%2B8
           username: root
           password: 123456
+  elasticsearch:
+    uris: http://localhost:9200
+# Canal 监听 MySQL binlog，增量同步到 ES
+canal:
+  host: 127.0.0.1
+  port: 11111
+  destination: example
+  username:
+  password:
+  subscribe: code-tracker\\.t_article   # 只同步文章表，格式：库名\\.表名，支持正则
   main:
     banner-mode: console
   banner:

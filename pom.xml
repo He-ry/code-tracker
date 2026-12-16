@@ -19,6 +19,7 @@
         <module>server</module>
         <module>framework</module>
         <module>system</module>
+        <module>es</module>
     </modules>
     <properties>
         <revision>1.0.0-SNAPSHOT</revision>
