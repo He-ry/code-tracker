@@ -14,6 +14,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 import javax.validation.constraints.NotNull;
@@ -23,6 +24,11 @@ import java.util.List;
 import java.util.UUID;
 @Slf4j
 @Component
+@ConditionalOnProperty(
+        name = "minio.enabled",
+        havingValue = "true",
+        matchIfMissing = false
+)
 public class MinioUtil {
 
     @Resource

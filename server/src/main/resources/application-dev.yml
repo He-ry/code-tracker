@@ -20,11 +20,11 @@ spring:
       datasource:
         master:
           driver-class-name: com.mysql.cj.jdbc.Driver
-          url: jdbc:mysql://localhost:3306/code-tracker?useUnicode=true&characterEncoding=utf-8&serverTimezone=GMT%2B8
+          url: jdbc:mysql://192.168.200.10:30306/code-tracker?useUnicode=true&characterEncoding=utf-8&serverTimezone=GMT%2B8&useSSL=false&allowPublicKeyRetrieval=true
           username: root
           password: 123456
   elasticsearch:
-    uris: http://localhost:9200
+    uris: http://192.168.200.10:31778   # k8s 集群 elasticsearch-master（8.5.1，无认证）
 # Canal 监听 MySQL binlog，增量同步到 ES
 canal:
   host: 127.0.0.1
