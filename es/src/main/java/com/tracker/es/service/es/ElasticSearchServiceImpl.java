@@ -72,7 +72,6 @@ public class ElasticSearchServiceImpl implements ElasticSearchService {
 
         // 标题：分词 + 拼音 + keyword
         esUtil.addTextProperty(props, "title", "ik_max_word");
-        props.put("title_pinyin", Property.of(p -> p.text(t -> t.analyzer("pinyin"))));
 
         // 副标题
         esUtil.addTextProperty(props, "subTitle", "ik_max_word");
@@ -85,7 +84,6 @@ public class ElasticSearchServiceImpl implements ElasticSearchService {
 
         // 作者：keyword + 拼音
         esUtil.addKeywordProperty(props, "author");
-        props.put("author_pinyin", Property.of(p -> p.text(t -> t.analyzer("pinyin"))));
 
         // 出版社
         esUtil.addKeywordProperty(props, "publisher");
@@ -98,7 +96,6 @@ public class ElasticSearchServiceImpl implements ElasticSearchService {
 
         // 类别：keyword + 拼音
         esUtil.addKeywordProperty(props, "category");
-        props.put("category_pinyin", Property.of(p -> p.text(t -> t.analyzer("pinyin"))));
 
         // 状态
         esUtil.addIntegerProperty(props, "status");

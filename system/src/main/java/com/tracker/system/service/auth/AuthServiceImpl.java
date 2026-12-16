@@ -13,11 +13,13 @@ import com.tracker.system.models.mapper.UserMapper;
 import com.tracker.system.utils.LoginUserUtil;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Slf4j
 @Service
@@ -33,8 +35,21 @@ public class AuthServiceImpl implements AuthService {
     @Resource
     private MenuMapper menuMapper;
 
+    @Value("${auth}")
+    private Boolean  auth;
+
     @Override
     public String login(LoginDTO loginDTO) {
+        if (!auth) {
+            UserDO userDO = new UserDO().setId(1L);
+            StpUtil.login(1);
+            LoginUser loginUser = new LoginUser();
+            loginUser.setUser(userDO);
+            loginUser.setRoles(List.of("admin"));
+            loginUser.setPermissions(List.of());
+            LoginUserUtil.setCurrentUser(loginUser);
+            return StpUtil.getTokenValue();
+        }
         UserDO userDO = userMapper.selectOne(UserDO::getUsername, loginDTO.getUsername().trim());
         if (userDO == null) {
             throw new ServiceException("账号不存在！");

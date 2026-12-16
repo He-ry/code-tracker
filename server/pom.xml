@@ -33,6 +33,11 @@
             <artifactId>es</artifactId>
             <version>1.0.0</version>
         </dependency>
+        <dependency>
+            <groupId>com.tracker</groupId>
+            <artifactId>demo</artifactId>
+            <version>1.0.0</version>
+        </dependency>
     </dependencies>
     <build>
         <plugins>

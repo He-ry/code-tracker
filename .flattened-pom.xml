@@ -26,6 +26,7 @@
     <module>framework</module>
     <module>system</module>
     <module>es</module>
+    <module>demo</module>
   </modules>
   <properties>
     <minio.version>8.5.17</minio.version>
