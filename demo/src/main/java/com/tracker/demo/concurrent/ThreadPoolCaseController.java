@@ -24,15 +24,16 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.LongAdder;
 
 /**
  * 线程池案例集合：每个接口都是一个可运行的观察实验，返回值里带解释。
- * 建议按顺序在 Swagger 里调用：config -> observe -> rejection -> virtual -> completable。
+ * 建议按顺序在 Swagger 里调用：config -> observe -> rejection -> virtual -> completable -> safety。
  */
 @Slf4j
 @RestController
 @RequestMapping("/demo/thread")
-@Tag(name = "线程池案例", description = "参数行为观察 / 拒绝策略对比 / 虚拟线程 / CompletableFuture 编排")
+@Tag(name = "线程池案例", description = "参数行为观察 / 拒绝策略对比 / 虚拟线程 / CompletableFuture 编排 / 线程安全与锁")
 public class ThreadPoolCaseController {
 
     @Resource
@@ -441,6 +442,143 @@ public class ThreadPoolCaseController {
                 + "exceptionally 降级 / allOf 汇总 / join 取值，是异步编排最常用的七板斧；"
                 + "每一步的详细用法都写在源码注释里（ThreadPoolCaseController#completable）");
         return Result.success(data);
+    }
+
+    /**
+     * 案例 5：线程安全 —— "10 个线程各自自增 10 万次，结果该是多少？"
+     *
+     * <p>【为什么学这个】
+     * 前四个案例有个隐藏前提：任务之间互不共享数据（各睡各的、各返回各的），怎么并发都不会出错。
+     * 真实业务里线程总要碰同一份数据（计数、缓存、Map、库存），这时就会撞上
+     * 并发第一大坑：竞态条件（race condition）—— 本案例现场复现它。
+     *
+     * <p>【实验设计】
+     * threads 个线程同时对一个计数器各自自增 loops 次，理论总数 = threads × loops。
+     * 五种写法各跑一遍，对比"结果对不对"和"跑多快"：
+     * <ul>
+     *   <li>裸 int：count++ 不是一步操作，结果 &lt; 理论值（丢失更新）</li>
+     *   <li>volatile int：可见性有了，但 ++ 仍不原子，照样丢更新（最常见的"错误急救"）</li>
+     *   <li>synchronized：悲观锁，结果精确，但线程全排队，通常最慢</li>
+     *   <li>AtomicInteger：CAS 乐观锁，结果精确，无锁化吞吐高</li>
+     *   <li>LongAdder：分段累加，高并发计数的最优解（QPS 统计就用它）</li>
+     * </ul>
+     */
+    @SaIgnore
+    @GetMapping("/safety")
+    @Operation(summary = "线程安全实验", description = "裸int / volatile / synchronized / Atomic / LongAdder 五种计数器对对碰")
+    public Result<Map<String, Object>> safety(@RequestParam(defaultValue = "10") int threads,
+                                              @RequestParam(defaultValue = "100000") int loops) {
+        if (threads < 2 || threads > 100 || loops > 1000000) {
+            throw new IllegalArgumentException("threads 取 2~100，loops 最大 1000000");
+        }
+        long expected = (long) threads * loops;
+        log.info(">>>>>> 线程安全实验开始：{} 个线程 x 各自增 {} 次，理论总数 = {}", threads, loops, expected);
+
+        // ========== 写法 1：裸 int —— 反面教材，"丢失更新"现场 ==========
+        // count++ 看着是一行，字节码上是三步：读 plain[0] -> 加 1 -> 写回 plain[0]
+        // 线程 A、B 同时读到 5，各自加成 6 再先后写回 —— 两次自增只生效一次，这就是丢失更新
+        // （用 int[] 包一层是因为 lambda 只能捕获 final 变量：数组引用不变、内容可变）
+        int[] plain = new int[1];
+        long plainMs = timeRun(threads, loops, () -> plain[0]++);
+
+        // ========== 写法 2：volatile —— 最常见的"错误急救" ==========
+        // volatile 保证两件事：【可见性】（一个线程改了，别的线程立刻看到新值）+ 禁止指令重排
+        // 但它不管【原子性】：++ 依旧是"读-改-写"三步，别的线程照样能插进来
+        // 【结论】丢更新照旧 —— volatile != 线程安全，这是生产代码里最高频的误用
+        VolatileCounter vc = new VolatileCounter();
+        long volatileMs = timeRun(threads, loops, vc::inc);
+
+        // ========== 写法 3：synchronized —— 悲观锁："先锁门再干活" ==========
+        // 用法：synchronized (锁对象) { 必须原子的代码 }，锁对象相当于卫生间的门锁
+        //      - 同一时刻只放一个线程进代码块，其余阻塞排队
+        //      - 结果精确；代价是这一段并行度归零（10 个线程排队串行），耗时通常最大
+        //      - 姐妹方案 ReentrantLock：显式 lock/unlock，多了 tryLock 超时、公平锁、多条件变量
+        Object lock = new Object();
+        int[] syncCount = new int[1];
+        long syncMs = timeRun(threads, loops, () -> {
+            synchronized (lock) {
+                syncCount[0]++;
+            }
+        });
+
+        // ========== 写法 4：AtomicInteger —— 乐观锁 / CAS ==========
+        // incrementAndGet 的原理（Compare-And-Swap）：循环里"读旧值 -> 算新值 ->
+        // 用 CPU 一条指令完成'内存里还是旧值才写入'，发现被人抢先了就重试"
+        // 不加锁不阻塞，冲突少时吞吐远好于 synchronized
+        // 案例 1/2 里的 done、callerRan 用的就是它 —— 换成裸 int，那些统计数字也会是错的
+        AtomicInteger atomic = new AtomicInteger();
+        long atomicMs = timeRun(threads, loops, atomic::incrementAndGet);
+
+        // ========== 写法 5：LongAdder —— JDK8 专为高并发计数准备 ==========
+        // 思路：不硬扛冲突，把一个计数器拆成多个 Cell 分头累加，sum() 时再合并 —— 冲突面大幅变小
+        // 竞争越激烈优势越明显；注意它只适合纯计数（要"先比较再做逻辑"仍得用 Atomic 系列）
+        LongAdder adder = new LongAdder();
+        long adderMs = timeRun(threads, loops, adder::increment);
+
+        log.info(">>>>>> 线程安全实验结束：expected={} | plain={} | volatile={} | sync={} | atomic={} | adder={} | "
+                        + "耗时 plain={}ms volatile={}ms sync={}ms atomic={}ms adder={}ms",
+                expected, plain[0], vc.v, syncCount[0], atomic.get(), adder.sum(),
+                plainMs, volatileMs, syncMs, atomicMs, adderMs);
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("expected", expected);
+        data.put("plain", outcome(plain[0], expected));
+        data.put("plainMs", plainMs);
+        data.put("volatile", outcome(vc.v, expected));
+        data.put("volatileMs", volatileMs);
+        data.put("synchronized", outcome(syncCount[0], expected));
+        data.put("synchronizedMs", syncMs);
+        data.put("atomic", outcome(atomic.get(), expected));
+        data.put("atomicMs", atomicMs);
+        data.put("longAdder", outcome(adder.sum(), expected));
+        data.put("longAdderMs", adderMs);
+        data.put("explain", "expected = threads × loops。plain 和 volatile 通常 < expected（丢更新，"
+                + "多调几次数值还不一样 —— 这就是竞态条件的'不可复现'）；后三种精确等于 expected。"
+                + "耗时通常 longAdder <= atomic < synchronized。选型一句话：复合操作要原子 -> 锁或 CAS；"
+                + "纯计数统计 -> LongAdder；volatile 只解决可见性，救不了 ++");
+        return Result.success(data);
+    }
+
+    /**
+     * 起 threads 个线程同时开跑，每个线程把 action 执行 loops 次，全部结束后返回耗时。
+     * 用原生 Thread 而不是线程池：实验语义就是"同时起跑、全部到齐"，start/join 最直观。
+     */
+    private static long timeRun(int threads, int loops, Runnable action) {
+        Thread[] ts = new Thread[threads];
+        for (int i = 0; i < threads; i++) {
+            ts[i] = new Thread(() -> {
+                for (int j = 0; j < loops; j++) {
+                    action.run();
+                }
+            }, "race-worker");
+        }
+        long t0 = System.currentTimeMillis();
+        for (Thread t : ts) {
+            t.start();
+        }
+        for (Thread t : ts) {
+            try {
+                t.join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        return System.currentTimeMillis() - t0;
+    }
+
+    /** 把实验结果格式化成 "实际值 ✓/❌丢了几个" 的小工具 */
+    private static String outcome(long got, long expected) {
+        return got == expected ? got + " ✓正确" : got + " ❌丢失更新 " + (expected - got);
+    }
+
+    /** 专门用来演示"volatile 也救不了 ++"的计数器：字段加了 volatile，++ 依然丢更新 */
+    private static class VolatileCounter {
+        volatile int v;
+
+        void inc() {
+            v++;
+        }
     }
 
     private static void sleep(long millis) {
