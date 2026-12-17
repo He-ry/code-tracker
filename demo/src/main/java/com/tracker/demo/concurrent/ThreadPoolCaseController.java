@@ -144,13 +144,17 @@ public class ThreadPoolCaseController {
     /**
      * 案例 2：四种拒绝策略对比。
      * 池子故意压到极限：core=1, max=1, queue=2，连续提交 10 个任务不做等待。
+     * 每个任务的去向都打印在控制台：谁在执行、谁被拒绝、谁被静默丢弃。
      */
     @SaIgnore
     @GetMapping("/pool/rejection")
-    @Operation(summary = "拒绝策略对比", description = "core=1 max=1 queue=2，提交 10 个任务，对比四种策略的表现")
+    @Operation(summary = "拒绝策略对比（过程打印在控制台）", description = "core=1 max=1 queue=2，提交 10 个任务，对比四种策略的表现，详细过程看 IDEA 控制台")
     public Result<Map<String, Object>> rejection(@RequestParam(defaultValue = "CallerRunsPolicy") String policy,
                                                  @RequestParam(defaultValue = "10") int taskCount) {
-        ThreadPoolExecutor pool = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
+        ThreadPoolExecutor pool = new ThreadPoolExecutor(1,
+                1,
+                0,
+                TimeUnit.SECONDS,
                 new ArrayBlockingQueue<>(2),
                 r -> new Thread(r, "rej-worker"),
                 switch (policy) {
@@ -161,23 +165,37 @@ public class ThreadPoolCaseController {
                     default -> throw new IllegalArgumentException("未知策略: " + policy + "，可选 Abort/Discard/DiscardOldest/CallerRuns");
                 });
 
+        int taskMillis = 100;
+        log.info(">>>>>> 拒绝策略实验开始：policy={}, core=1, max=1, queue=2, 提交 {} 个任务，每个睡 {}ms",
+                policy, taskCount, taskMillis);
+
         AtomicInteger done = new AtomicInteger();
         int rejected = 0;
         int callerRan = 0;
         long start = System.currentTimeMillis();
-        for (int i = 0; i < taskCount; i++) {
+        for (int i = 1; i <= taskCount; i++) {
+            final int seq = i; // lambda 只能捕获事实上的 final 变量
             try {
                 // CallerRuns 的特征：submit 会"卡住"约一个任务时长，因为主线程被拖去同步执行了
                 long t0 = System.currentTimeMillis();
                 pool.submit(() -> {
-                    sleep(100);
+                    // 任务真正开始跑时才打印：被 Discard 静默丢掉的任务在控制台里"缺席"，一眼就能看出来
+                    log.info("    [task#{}] 开始执行，线程={}", seq, Thread.currentThread().getName());
+                    sleep(taskMillis);
                     done.incrementAndGet();
                 });
-                if (System.currentTimeMillis() - t0 >= 100) {
+                long cost = System.currentTimeMillis() - t0;
+                if (cost >= taskMillis) {
                     callerRan++;
+                    log.info("[submit#{}] CallerRuns：submit 卡了 {}ms，任务被 [{}] 同步执行了（反压）",
+                            i, cost, Thread.currentThread().getName());
+                } else {
+                    log.info("[submit#{}] 提交成功（{}ms）| poolSize={} active={} queue={}",
+                            i, cost, pool.getPoolSize(), pool.getActiveCount(), pool.getQueue().size());
                 }
             } catch (RejectedExecutionException e) {
                 rejected++; // AbortPolicy 走这里
+                log.warn("[submit#{}] 被拒绝！AbortPolicy 抛出 RejectedExecutionException", i);
             }
         }
         pool.shutdown();
@@ -190,17 +208,26 @@ public class ThreadPoolCaseController {
             }
         }
         long costMs = System.currentTimeMillis() - start;
+        // 静默丢失 = 提交数 - 实际执行 - 主线程代跑 - 被拒绝：Discard/DiscardOldest 丢掉的任务没有任何异常
+        int silentLost = taskCount - done.get() - callerRan - rejected;
+
+        log.info(">>>>>> 拒绝策略实验结束：policy={} | 提交 {} 个，实际完成 {} 个（其中 CallerRuns 代跑 {} 个），"
+                        + "Abort 拒绝 {} 个，静默丢弃 {} 个，总耗时 {}ms",
+                policy, taskCount, done.get(), callerRan, rejected, silentLost, costMs);
 
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("policy", policy);
         data.put("submitted", taskCount);
         data.put("rejected", rejected);
         data.put("callerRan", callerRan);
+        data.put("silentLost", silentLost);
         data.put("done", done.get());
         data.put("costMs", costMs);
-        data.put("explain", "AbortPolicy: 拒绝的最多且主线程最快结束（done < submitted，丢任务！)"
+        data.put("explain", "每个任务的去向都打印在控制台（log.info），响应里只有汇总。"
+                + "AbortPolicy: 拒绝的最多且主线程最快结束（done < submitted，丢任务！)"
                 + " | CallerRuns: done == submitted 一个不丢，但 costMs 明显变长（主线程被拖去干活 = 反压）"
-                + " | Discard/DiscardOldest: 同样 done < submitted，且没有任何异常，最难排查");
+                + " | Discard/DiscardOldest: 同样 done < submitted，控制台里看不到被丢任务的“开始执行”日志，"
+                + "且没有任何异常，最难排查");
         return Result.success(data);
     }
 
@@ -224,10 +251,12 @@ public class ThreadPoolCaseController {
         for (int i = 0; i < count; i++) {
             platform.submit(() -> {
                 park(sleepMs);
+                // 计数器-1
                 latch1.countDown();
             });
         }
         try {
+            // 等待计数器归零
             latch1.await();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -248,6 +277,7 @@ public class ThreadPoolCaseController {
         }
         for (Thread vt : vThreads) {
             try {
+                // 等待指定线程终止
                 vt.join();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
