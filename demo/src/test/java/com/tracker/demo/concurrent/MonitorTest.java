@@ -44,4 +44,25 @@ public class MonitorTest {
         t1.join();
         t2.join();
     }
+    // 伪代码  A持有锁 BC 进入等待队列EntryList  但是synchronized 不保证公平性 A执行完可能B、C执行任意一个执行
+//    Object lock = new Object();
+//
+//    Thread A:
+//    synchronized (lock) {
+//        Thread.sleep(10000);
+//    }
+//
+//    Thread B:
+//    synchronized (lock) {
+//        System.out.println("B执行");
+//    }
+//
+//    Thread C:
+//    synchronized (lock) {
+//        System.out.println("C执行");
+//    }
+//
+
+
+
 }

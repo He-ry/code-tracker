@@ -14,6 +14,36 @@ import org.springframework.boot.test.context.SpringBootTest;
  * 上下文切换	通常较少	可能发生
  * 适合场景	临界区很短	临界区较长
  * 主要问题	浪费 CPU	挂起、唤醒和调度开销
+ * java对象在内存中的结构：
+ * 以 HotSpot JVM 为例，一个普通对象通常可以抽象为三个部分：
+ * Java 对象内存布局
+ * 对象头（Object Header）
+ * JVM 管理
+ *
+ * - Mark Word：锁状态、哈希码、GC 年龄等信息
+ * - Klass Pointer：指向类元数据的指针
+ *
+ * 实例数据（Instance Data）
+ * 业务数据
+ *
+ * - age
+ * - name
+ * - 其他成员变量
+ *
+ * 对齐填充（Padding）
+ * 内存布局
+ *
+ * 为满足对象内存对齐要求而添加的填充字节。
+ *-------------------------------------------
+ * 轻量级锁
+ * CAS
+ * 尝试原子获取锁，尽量避免线程阻塞。
+ *
+ * * 重量级锁
+ *  * Monitor
+ *  * 管理锁竞争、等待和唤醒，竞争激烈时可能发生线程阻塞。
+ *
+ synchronized 在 JDK 8、JDK 17、JDK 21 中的具体锁实现存在差异。之前提到的偏向锁属于旧版本实现，现代版本学习时不能直接套用旧版锁升级流程。
  */
 @SpringBootTest(classes = SynchronizedTest.class)
 public class SynchronizedTest {
