@@ -1,0 +1,157 @@
+package com.tracker.demo.concurrent;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+
+@SpringBootTest(classes = SynchronizedTest.class)
+public class SynchronizedTest {
+
+    private static int count = 0;
+    public static synchronized void increment() {
+        count++;
+    }
+
+    public static void main(String[] args) throws InterruptedException {
+
+        Thread t1 = new Thread(() -> {
+            for (int i = 0; i < 10000; i++) {
+                increment();
+            }
+        });
+
+        Thread t2 = new Thread(() -> {
+            for (int i = 0; i < 10000; i++) {
+                increment();
+            }
+        });
+
+        t1.start();
+        t2.start();
+
+        t1.join();
+        t2.join();
+
+        System.out.println(count);
+    }
+
+
+    // 锁不同对象可以并发执行
+    @Test
+    void testDifferentLocks() throws InterruptedException {
+
+        Object lock1 = new Object();
+        Object lock2 = new Object();
+
+        Thread t1 = new Thread(() -> {
+            synchronized (lock1) {
+                System.out.println("线程1获得锁");
+                sleep(2000);
+                System.out.println("线程1释放锁");
+            }
+        });
+
+        Thread t2 = new Thread(() -> {
+            synchronized (lock2) {
+                System.out.println("线程2获得锁");
+                sleep(2000);
+                System.out.println("线程2释放锁");
+            }
+        });
+
+        t1.start();
+        t2.start();
+
+        t1.join();
+        t2.join();
+    }
+
+    // 锁相同对象不能并发执行
+    // - synchronized(this)：锁当前实例对象。
+    //- synchronized(obj)：锁 obj 指向的对象。
+    //- 如果 obj == this，实际上使用的是同一把锁，线程之间会互斥。
+    //- 如果 obj != this，则是不同的锁，不会因为这两个同步代码块而互斥。
+    // Thread.sleep()不会释放锁
+    // synchronized 的互斥范围由锁对象决定：
+    //- 线程 A 持有 lock1，线程 B 申请 lock2。
+    //- 因为 lock1 != lock2，B 不需要等待 A 释放锁。
+    //- 两个线程可以同时执行各自的同步代码块。
+    @Test
+    void testSameLock() throws InterruptedException {
+
+        // 两个线程共享同一个锁对象
+        Object lock = new Object();
+
+        Thread t1 = new Thread(() -> {
+            synchronized (lock) {
+                System.out.println("线程1获得锁");
+                sleep(2000);
+                System.out.println("线程1释放锁");
+            }
+        });
+        Thread t2 = new Thread(() -> {
+            synchronized (lock) {
+                System.out.println("线程2获得锁");
+                sleep(2000);
+                System.out.println("线程2释放锁");
+            }
+        });
+        t1.start();
+        t2.start();
+
+        t1.join();
+        t2.join();
+    }
+
+    // wait() 会释放锁，notify() 会唤醒一个等待的线程，notifyAll() 会唤醒所有等待的线程
+    @Test
+    void testWaitReleaseLock() throws InterruptedException {
+
+        Object lock = new Object();
+
+        Thread t1 = new Thread(() -> {
+            synchronized (lock) {
+                try {
+                    System.out.println("线程1：获得锁");
+
+                    System.out.println("线程1：执行 wait()");
+                    lock.wait();
+
+                    System.out.println("线程1：被唤醒，重新获得锁");
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        });
+
+        Thread t2 = new Thread(() -> {
+            synchronized (lock) {
+                System.out.println("线程2：获得锁");
+
+                System.out.println("线程2：执行 notify()");
+                lock.notify();
+
+                System.out.println("线程2：执行完成");
+            }
+        });
+
+        t1.start();
+
+        Thread.sleep(500);
+
+        t2.start();
+
+        t1.join();
+        t2.join();
+    }
+
+
+    private void sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+
+}
