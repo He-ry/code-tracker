@@ -3,6 +3,18 @@ package com.tracker.demo.concurrent;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 
+/**
+ * synchronized
+ *
+ * 测试 synchronized
+ * 比较：
+ * 对比	自旋等待	重量级阻塞
+ * 等待方式	循环尝试获取锁	线程挂起等待
+ * CPU 消耗	较高	等待期间较低
+ * 上下文切换	通常较少	可能发生
+ * 适合场景	临界区很短	临界区较长
+ * 主要问题	浪费 CPU	挂起、唤醒和调度开销
+ */
 @SpringBootTest(classes = SynchronizedTest.class)
 public class SynchronizedTest {
 

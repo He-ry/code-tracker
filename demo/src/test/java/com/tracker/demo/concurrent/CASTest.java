@@ -7,9 +7,29 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
+/**
+ * CAS
+ *
+ * 测试原子操作
+ */
 @SpringBootTest(classes = CASTest.class)
 public class CASTest {
 
+
+    // 伪代码：
+//    while (true) {
+//        int oldValue = count.get();
+//        int newValue = oldValue + 1;
+//
+//        if (count.compareAndSet(oldValue, newValue)) {
+//            return newValue;
+//        }
+//
+//        // CAS 失败，重新读取，再次尝试
+//    }
+    // 这里有一个重要概念：CAS 自旋（Spin）。
+    //
+    //意思是：CAS 失败后，不立即放弃，而是重新读取最新值，再次尝试，直到更新成功或达到实现规定的退出条件。
 
     @Test
     void testCompareAndSet() {
@@ -60,6 +80,7 @@ public class CASTest {
     }
 
 
+    //  ABA问题
     @Test
     void testAba() {
 
@@ -86,6 +107,8 @@ public class CASTest {
         assertEquals(20, value.get());
     }
 
+
+    // 自旋
     @Test
     void testSpin() {
         AtomicInteger count = new AtomicInteger(10);
