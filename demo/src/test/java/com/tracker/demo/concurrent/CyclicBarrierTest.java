@@ -2,10 +2,9 @@ package com.tracker.demo.concurrent;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
+
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * CyclicBarrier
@@ -65,5 +64,78 @@ public class CyclicBarrierTest {
             pool.shutdown();
             pool.awaitTermination(10, TimeUnit.SECONDS);
         }
+    }
+
+
+    @Test
+    void testTimeout() throws Exception {
+        CyclicBarrier barrier = new CyclicBarrier(2);
+        Thread threadA = new Thread(() -> {
+            try {
+                System.out.println("A：到达屏障，开始等待");
+                barrier.await(2, TimeUnit.SECONDS);
+                System.out.println("A：通过屏障");
+            } catch (TimeoutException e) {
+                System.out.println("A：等待超时");
+            } catch (BrokenBarrierException e) {
+                System.out.println("A：屏障已经损坏");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        Thread threadB = new Thread(() -> {
+            try {
+                Thread.sleep(3000);
+                System.out.println("B：准备到达屏障");
+                barrier.await();
+            } catch (Exception e) {
+                System.out.println("B：" + e.getClass().getSimpleName());
+            }
+        });
+        threadA.start();
+        threadB.start();
+        threadA.join();
+        threadB.join();
+        System.out.println("屏障是否损坏：" + barrier.isBroken());
+    }
+
+
+
+
+    @Test
+    void testReset() throws Exception {
+        CyclicBarrier barrier = new CyclicBarrier(2);
+        // 第一轮：主动制造超时
+        assertThrows(
+                TimeoutException.class,
+                () -> barrier.await(100, TimeUnit.MILLISECONDS)
+        );
+        System.out.println("第一轮：屏障是否损坏 = "
+                + barrier.isBroken());
+        // 重置屏障
+        barrier.reset();
+        System.out.println("重置后：屏障是否损坏 = "
+                + barrier.isBroken());
+        // 第二轮：两个线程重新参与
+        Thread threadA = new Thread(() -> {
+            try {
+                barrier.await();
+                System.out.println("A：第二轮通过屏障");
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        });
+        Thread threadB = new Thread(() -> {
+            try {
+                barrier.await();
+                System.out.println("B：第二轮通过屏障");
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        });
+        threadA.start();
+        threadB.start();
+        threadA.join();
+        threadB.join();
     }
 }
