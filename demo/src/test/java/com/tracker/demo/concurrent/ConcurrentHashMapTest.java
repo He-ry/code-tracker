@@ -2,6 +2,7 @@ package com.tracker.demo.concurrent;
 
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 
@@ -101,4 +102,106 @@ public class ConcurrentHashMapTest {
         assertEquals(200, map.get("Python"));
     }
 
+    String md3 = """
+            ConcurrentHashMap 扩容机制
+            假设 ConcurrentHashMap 底层数组容量为 8：随着元素越来越多，不同 key 可能计算出相同的索引。
+            链表可能越来越长，查询时需要遍历更多节点，影响性能。
+            通常 HashMap 和 ConcurrentHashMap 都会使用负载因子（Load Factor）来控制扩容。
+            - 数组容量：8
+            - 负载因子：0.75
+            - 扩容阈值：8 × 0.75 = 6
+            核心就是三个动作：
+            1. 创建一个容量更大的新数组。
+            2. 将旧数组中的数据迁移到新数组。
+            3. 让后续操作使用新数组。
+            扩容时，不需要一个线程独自搬运所有数据，多个线程可以协助迁移。
+            旧数组中的一个桶，扩容后最多拆分到两个位置。
+            JDK 8 ConcurrentHashMap 扩容的核心优化之一。
+            先检查一下：
+            假设旧数组容量是 16，某个桶的旧索引是 5。
+            扩容到 32 后，这个桶中的节点可能被迁移到哪两个索引？
+            A. 5 和 10
+            B. 5 和 21
+            C. 5 和 32
+            B : 正确答案 因为：迁移到原索引 + 旧容量 或   迁移到原索引
+             - 旧容量：16
+             - 新容量：32
+             - 旧索引：5
+             - 新索引只可能是 5 或 5 + 16 = 21
+            ConcurrentHashMap 使用类似下面的方式计算数组索引
+            index = (n - 1) & hash;
+            - n 是数组容量。
+            - hash 是经过扰动处理的哈希值。
+            数组容量翻倍时，旧桶里的每个元素用 hash & oldCap 看多出来的那一位——是 0 就留原桶号，
+            是 1 就去"原桶号 + 旧容量"。比如容量从 16 变 32，原来都在桶 5 的 A、B、C、D，低 4 位都是
+             0101（所以当初都进了桶 5），但第 5 位不同：A、C 第 5 位是 0，扩容后留在桶 5；B、D 第 5 位是 1，
+             搬到桶 5+16=21。多个线程分段同时搬不同的桶
+             ，搬完的桶插一个 ForwardingNode 标记"已搬走、去新数组找"，最后一个人把数组指针切到新数组，扩容结束。
+            if ((e.hash & n) == 0) {
+                // 放到原索引
+                // 低位链表
+                ln = e;
+            } else {
+                // 放到原索引 + 旧容量
+                // 高位链表
+                hn = e;
+            }
+            迁移完成后，旧数组数据会发生什么？
+            旧数组 table[5]
+                   |
+                   v
+            ForwardingNode
+                   |
+                   | 指向新数组
+                   v
+            新数组 table[5]、table[21]
+            
+            
+            """;
+
+    String md4 =
+            """
+            ForwardingNode: 是一个特殊的 Node 节点，不存储普通业务数据，而是持有新数组的引用。
+            """;
+
+    String md5 = """
+            sizeCtrl
+            ConcurrentHashMap<String, Integer> map = new ConcurrentHashMap<>(8);
+            sizeCtl = -1 // 当前有线程正在初始化数组。
+            
+            """;
+
+    @Test
+    void testSizeCtl() throws Exception {
+        ConcurrentHashMap<String, Integer> map =
+                new ConcurrentHashMap<>(8);
+        Field field = ConcurrentHashMap.class.getDeclaredField("sizeCtl");
+        field.setAccessible(true);
+        // 构造对象后，数组还没有初始化
+        System.out.println("初始化前 sizeCtl = "
+                + field.getInt(map));
+        // 第一次 put 会触发数组初始化
+        map.put("Java", 100);
+        System.out.println("初始化后 sizeCtl = "
+                + field.getInt(map));
+        assertEquals(100, map.get("Java"));
+    }
+
+    @Test
+    void testInitialCapacity() throws Exception {
+        Field field = ConcurrentHashMap.class
+                .getDeclaredField("sizeCtl");
+        field.setAccessible(true);
+        int[] capacities = {1, 2, 3, 4, 5, 8, 10, 16, 20};
+        for (int capacity : capacities) {
+            ConcurrentHashMap<String, Integer> map =
+                    new ConcurrentHashMap<>(capacity);
+            int sizeCtl = field.getInt(map);
+            System.out.printf(
+                    "传入容量：%2d，初始化数组长度：%2d%n",
+                    capacity,
+                    sizeCtl
+            );
+        }
+    }
 }
