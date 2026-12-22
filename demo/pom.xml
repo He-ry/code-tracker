@@ -84,6 +84,15 @@
                     </execution>
                 </executions>
             </plugin>
+                <!-- 学习实验用：反射观察 ConcurrentHashMap 内部结构（table / sizeCtl / baseCount / CounterCell），
+                 JDK 16+ 模块系统默认禁止，必须显式 open java.base 的对应包，否则 InaccessibleObjectException -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <argLine>--add-opens java.base/java.util.concurrent=ALL-UNNAMED --add-opens java.base/java.util=ALL-UNNAMED</argLine>
+                </configuration>
+            </plugin>
         </plugins>
     </build>
 </project>

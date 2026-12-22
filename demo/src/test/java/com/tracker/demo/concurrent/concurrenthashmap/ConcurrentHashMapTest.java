@@ -1,10 +1,12 @@
-package com.tracker.demo.concurrent;
+package com.tracker.demo.concurrent.concurrenthashmap;
 
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -204,4 +206,45 @@ public class ConcurrentHashMapTest {
             );
         }
     }
+
+    @Test
+    void testConcurrentPut1() throws Exception {
+        ConcurrentHashMap<String, Integer> map =
+                new ConcurrentHashMap<>();
+        int threadCount = 100;
+        ExecutorService executor =
+                Executors.newFixedThreadPool(threadCount);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch finishLatch = new CountDownLatch(threadCount);
+        try {
+            for (int i = 0; i < threadCount; i++) {
+                int index = i;
+                executor.submit(() -> {
+                    try {
+                        startLatch.await();
+                        map.put("key-" + index, index);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    } finally {
+                        finishLatch.countDown();
+                    }
+                });
+            }
+            // 让所有线程同时开始
+            startLatch.countDown();
+            // 等待所有线程完成
+            finishLatch.await();
+            System.out.println("Map size: " + map.size());
+            assertEquals(100, map.size());
+        } finally {
+            executor.shutdown();
+        }
+    }
+
+    String md6 = """
+            ConcurrentHashMap 到底是如何存储 Key-Value 的？为什么它既能使用链表，又能使用红黑树？
+            Node 数组 + 链表 + 红黑树
+            
+            
+            """;
 }
